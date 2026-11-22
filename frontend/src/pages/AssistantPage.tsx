@@ -26,7 +26,11 @@ export default function AssistantPage() {
     onSuccess: (res) => setTurns((t) => [...t, { role: 'assistant', content: res.answer, toolCalls: res.tool_calls }]),
   })
 
-  useEffect(() => endRef.current?.scrollIntoView({ behavior: 'smooth' }), [turns, ask.isPending])
+  // Block body on purpose: newer Chromium returns a Promise from scrollIntoView, and React would
+  // call an implicitly returned value as the effect's cleanup on unmount ("is not a function").
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [turns, ask.isPending])
 
   const send = (question: string) => {
     const q = question.trim()
