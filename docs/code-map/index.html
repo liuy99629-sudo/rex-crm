@@ -1,0 +1,1019 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>body{margin:0;font-size:14px}[hidden]{display:none!important}</style>
+<title>Rex CRM 代码全景</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: a wide engineering map. Module cards sit on a 4-column grid that mirrors the request path
+     (clients on top, services, data, batch jobs); connectors run in the gutters between cards. */
+  :root {
+    --bg: #f4f5f7;
+    --card: #ffffff;
+    --node: #f7f8fa;
+    --rule: #d6dbe1;
+    --grid: #dde1e6;
+    --fg: #1b1f25;
+    --muted: #5d6772;
+    --edge: #8a949f;
+    --accent: #1f6cb0;
+    --accent-soft: #dcebf8;
+    --ext: #8a5a00;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #15181d; --card: #1c2027; --node: #222730; --rule: #343b46; --grid: #262b33;
+      --fg: #eceef1; --muted: #a0a9b3; --edge: #6d7782; --accent: #6db9f2; --accent-soft: #1d3346;
+      --ext: #e0b45c; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #15181d; --card: #1c2027; --node: #222730; --rule: #343b46; --grid: #262b33;
+    --fg: #eceef1; --muted: #a0a9b3; --edge: #6d7782; --accent: #6db9f2; --accent-soft: #1d3346;
+    --ext: #e0b45c; color-scheme: dark;
+  }
+
+  body { background: var(--bg); color: var(--fg); font-family: var(--sans); }
+  .page {
+    max-width: 1720px; margin: 0 auto;
+    padding-block: 28px 56px;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    display: grid; gap: 16px;
+  }
+  h1 { margin: 0; font-size: 26px; font-weight: 700; text-wrap: balance; }
+  .lede { margin: 6px 0 0; color: var(--muted); font-size: 15px; line-height: 1.7; max-width: 62em; }
+
+  /* Sticky control bar: flows + what is selected. */
+  body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--bg); }
+  .bar {
+    position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5;
+    background: var(--bg); padding-block: 10px; border-bottom: 1px solid var(--rule);
+    display: grid; gap: 10px;
+  }
+  .flows { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .flows .lbl { font-size: 13px; color: var(--muted); margin-right: 4px; }
+  .flow-btn, .clear-btn {
+    font: inherit; font-size: 14px; cursor: pointer;
+    border: 1px solid var(--rule); background: var(--card); color: var(--fg);
+    border-radius: 999px; padding: 5px 12px;
+  }
+  .flow-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .clear-btn { color: var(--muted); }
+  .flow-btn:focus-visible, .clear-btn:focus-visible, .n:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .info { min-height: 46px; font-size: 14px; line-height: 1.7; }
+  .info .path { font-family: var(--mono); font-size: 13px; color: var(--accent); }
+  .info .code-link { font-family: var(--mono); font-size: 13px; }
+  .info .mod { color: var(--muted); }
+  .info .hint { color: var(--muted); }
+  .info ol { margin: 4px 0 0; padding-left: 22px; display: grid; gap: 2px; }
+  .info .links { color: var(--muted); }
+  .info .links b { color: var(--fg); font-weight: 500; }
+
+  /* The map. */
+  .scroller {
+    overflow-x: auto; border: 1px solid var(--rule);
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--grid) 1px, transparent 1.4px);
+    background-size: 22px 22px;
+  }
+  .canvas {
+    position: relative; width: max-content;
+    display: grid; grid-template-columns: repeat(4, 312px);
+    column-gap: 104px; row-gap: 120px; padding: 36px 44px 44px;
+    grid-template-areas:
+      "web mcp portal gateway"
+      "ai api api lead"
+      "pg pg worker redis"
+      "analytics analytics legend legend";
+    align-items: start;
+  }
+  svg.edges { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: visible; }
+  .card {
+    position: relative; z-index: 1;
+    background: var(--card); border: 1.5px solid var(--rule); border-radius: 10px;
+    padding: 12px 14px 14px; display: grid; gap: 10px;
+  }
+  .card header { display: grid; gap: 2px; }
+  .card .who { font-size: 12px; color: var(--accent); letter-spacing: .02em; }
+  .card h2 { margin: 0; font-size: 17px; font-weight: 700; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .card h2 .dir { font-family: var(--mono); font-size: 12px; font-weight: 400; color: var(--muted); }
+  .card .tech { font-size: 12.5px; color: var(--muted); }
+  .groups { display: grid; gap: 10px; }
+  .card.wide .groups { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 12px; align-items: start; }
+  .group { display: grid; gap: 5px; min-width: 0; }
+  .group > .gl { font-size: 11.5px; color: var(--muted); letter-spacing: .06em; }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+
+  .n {
+    font: inherit; text-align: left; cursor: pointer; color: var(--fg);
+    background: var(--node); border: 1px solid var(--rule); border-radius: 6px;
+    transition: border-color .15s, background .15s, opacity .15s;
+  }
+  .n.full { display: grid; gap: 1px; padding: 5px 8px; width: 100%; min-width: 0; }
+  .n.full .nm { font-family: var(--mono); font-size: 12.5px; font-weight: 500; overflow-wrap: anywhere; }
+  .n.full .ds { font-size: 12px; color: var(--muted); line-height: 1.45; }
+  .n.chip { font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; }
+  .n.ext { border-style: dashed; color: var(--ext); background: transparent; }
+  .n.ext .nm { color: var(--ext); }
+  .n:hover { border-color: var(--accent); }
+  .n.hl { border-color: var(--accent); background: var(--accent-soft); }
+  .focus .n:not(.hl) { opacity: .45; }
+
+  .legend { grid-area: legend; align-self: start; z-index: 1; position: relative;
+    background: var(--card); border: 1.5px dashed var(--rule); border-radius: 10px; padding: 12px 16px;
+    display: grid; gap: 8px; font-size: 13px; color: var(--muted); }
+  .legend h3 { margin: 0; font-size: 14px; color: var(--fg); font-weight: 500; }
+  .legend .row { display: flex; align-items: center; gap: 10px; }
+  .legend svg { width: 44px; height: 12px; flex: none; }
+  .legend .sw { width: 44px; height: 20px; border-radius: 4px; flex: none; border: 1px solid var(--rule); background: var(--node); }
+  .legend .sw.ext { border-style: dashed; background: transparent; }
+
+  .edge path { fill: none; stroke: var(--edge); stroke-width: 1.5; transition: opacity .15s; }
+  .edge.async path { stroke-dasharray: 6 5; }
+  .edge polygon { fill: var(--edge); }
+  .edge text { font-family: var(--sans); font-size: 12px; fill: var(--muted); }
+  .edge rect { fill: var(--bg); }
+  .edge.on path { stroke: var(--accent); stroke-width: 2.4; }
+  .edge.on polygon { fill: var(--accent); }
+  .edge.on text { fill: var(--accent); font-weight: 500; }
+  .focus-edges .edge:not(.on) { opacity: .12; }
+
+  .notes { display: grid; gap: 6px; font-size: 14px; line-height: 1.8; color: var(--muted); max-width: 70em; }
+  .notes b { color: var(--fg); font-weight: 500; }
+  code { font-family: var(--mono); font-size: .92em; }
+
+  .card h2 .more { margin-left: auto; font-family: var(--sans); font-size: 12.5px; font-weight: 400; color: var(--accent); text-decoration: none; }
+  .card h2 .more:hover { text-decoration: underline; }
+
+  /* Per-module walkthroughs below the map. */
+  .modules { display: grid; gap: 40px; margin-top: 20px; }
+  .modules > h2 { margin: 0; font-size: 22px; }
+  .mod-sec { display: grid; gap: 12px; scroll-margin-top: 170px; max-width: 1180px; }
+  .mod-sec h3 { margin: 0; font-size: 19px; display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+  .mod-sec h3 .dir { font-family: var(--mono); font-size: 13px; font-weight: 400; color: var(--muted); }
+  .mod-sec h3 .top { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--accent); text-decoration: none; }
+  .mod-sec p { margin: 0; font-size: 15px; line-height: 1.8; max-width: 62em; }
+  .mod-sec h4 { margin: 6px 0 0; font-size: 14px; color: var(--muted); font-weight: 500; letter-spacing: .04em; }
+  pre.flow {
+    margin: 0; padding: 14px 16px; overflow-x: auto;
+    background: var(--card); border: 1px solid var(--rule); border-radius: 8px;
+    font-family: var(--mono); font-size: 12.5px; line-height: 1.65; color: var(--fg);
+  }
+  .tbl { overflow-x: auto; border: 1px solid var(--rule); border-radius: 8px; background: var(--card); }
+  .tbl table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 14px; }
+  .tbl th, .tbl td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--rule); line-height: 1.65; }
+  .tbl tr:last-child td { border-bottom: 0; }
+  .tbl th { font-size: 12.5px; color: var(--muted); font-weight: 500; background: var(--node); }
+  .tbl td:first-child { font-family: var(--mono); font-size: 12.5px; white-space: nowrap; color: var(--accent); }
+  .tbl td:nth-child(2) { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+  .code-link { color: var(--accent); text-decoration: none; border-bottom: 1px dashed currentColor; cursor: pointer; }
+  .code-link:hover { border-bottom-style: solid; }
+  .code-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .toast {
+    position: fixed; z-index: 20;
+    right: max(16px, env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+    background: var(--fg); color: var(--bg); padding: 8px 14px; border-radius: 6px; font-size: 13.5px;
+    font-family: var(--mono); max-width: calc(100vw - 32px);
+  }
+  .key { border-left: 3px solid var(--accent); padding: 8px 14px; background: var(--card); border-radius: 0 6px 6px 0; font-size: 14.5px; line-height: 1.8; max-width: 62em; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+
+<main class="page">
+  <header>
+    <h1>Rex CRM 代码全景</h1>
+    <p class="lede">每张卡片是一个服务或模块，卡片里是它的主要文件。线连的是真正发起调用的文件和接收调用的文件。
+      点任意文件看它做什么、连到哪里；点上面的链路按钮，可以高亮一次完整请求经过的路径。</p>
+  </header>
+
+  <div class="bar">
+    <div class="flows" id="flows"><span class="lbl">关键链路：</span></div>
+    <div class="info" id="info" aria-live="polite"><span class="hint">点一个文件或一条链路。点文件后，这里的蓝色路径可以直接打开代码。</span></div>
+  </div>
+
+  <div class="scroller">
+    <div class="canvas" id="canvas">
+      <svg class="edges" id="edges" aria-hidden="true"></svg>
+      <aside class="legend">
+        <h3>怎么读</h3>
+        <div class="row"><svg viewBox="0 0 44 12"><line x1="2" y1="6" x2="42" y2="6" stroke="currentColor" stroke-width="1.6"/></svg>请求里同步调用（HTTP 或 SQL）</div>
+        <div class="row"><svg viewBox="0 0 44 12"><line x1="2" y1="6" x2="42" y2="6" stroke="currentColor" stroke-width="1.6" stroke-dasharray="6 5"/></svg>异步：队列任务，或每晚定时跑</div>
+        <div class="row"><span class="sw"></span>本仓库里的文件</div>
+        <div class="row"><span class="sw ext"></span>外部服务（按用量计费或云上托管）</div>
+        <div>只有 <b style="color:var(--fg);font-weight:500">api</b> 写业务表。ai 只读；gateway、mcp、lead-pipeline 都通过 api 的接口写入。</div>
+      </aside>
+    </div>
+  </div>
+
+  <section class="notes">
+    <div><b>三种登录权限：</b><code>/api/public/*</code> 不用登录、只限流（gateway 用）；<code>/api/integrations/leads</code> 只认带 <code>leads:write</code> 的受限 token（lead-pipeline 用）；
+      其余接口要完整 token，<code>RejectLimitedTokens</code> 会挡掉受限 token（web、mcp 用）。ai 不管账号，拿调用方的 token 去问 api 的 <code>/auth/me</code>。</div>
+    <div><b>路由分流：</b>本地由 web 的 nginx 分，GKE 上由 Ingress 分，规则相同：<code>/api/ai</code> 给 ai，其余 <code>/api</code> 给 api，剩下的给 React 页面；买家网站用单独域名指向 portal。</div>
+    <div><b>本地启动：</b>默认 8 个容器（postgres、redis、api、worker、ai、web、gateway、portal）；lead-pipeline 要 <code>--profile aws</code>，analytics 要 <code>--profile analytics</code>；mcp 在本机用 Node 跑。</div>
+  </section>
+
+  <section class="modules" aria-label="各模块代码解析">
+    <h2>各模块代码解析</h2>
+
+    <!-- ===================== web ===================== -->
+    <article class="mod-sec" id="m-web">
+      <h3>1. web <span class="dir">frontend/src/ · React 19 + Vite + TanStack Query</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>中介使用的后台界面。页面不直接发请求，所有数据都经过 TanStack Query 和 <code>api/</code> 这一层；没有 Redux 这类全局状态库。</p>
+      <h4>一个页面拿数据时依次经过</h4>
+<pre class="flow">main.tsx ─ QueryClientProvider ─ BrowserRouter ─ AuthProvider ─ App.tsx（路由，没登录跳 /login）
+                                                                  │
+pages/XxxPage.tsx ── useQuery（读）/ useMutation（写）───────────────┘
+      │
+api/index.ts   每个接口一个函数：contactsApi.list、dealsApi.setStage、aiApi.ask ...
+      │
+api/client.ts  唯一的 fetch：加 Bearer token；出错抛 ApiError；401 时发出 auth:logout 事件
+      │
+nginx          /api/ai/* → ai 服务        /api/* → api（Laravel）</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>main.tsx</td><td>—</td><td>组装应用：QueryClient → 路由 → 登录状态 → App</td></tr>
+          <tr><td>auth.tsx</td><td>AuthProvider、useAuth</td><td>启动时如果有 token，就调 <code>/auth/me</code> 恢复登录；登录时保存 token；收到 <code>auth:logout</code> 事件时清掉 token 和所有查询缓存</td></tr>
+          <tr><td>App.tsx</td><td>RequireAuth</td><td>6 个页面的路由：仪表盘、客户、房源、看板、Ask Rex、Insights</td></tr>
+          <tr><td>lib/queryClient.ts</td><td>createQueryClient</td><td>全局规则：<b>任何写操作成功后</b>，自动让 <code>dashboard</code> 和 <code>pipeline</code> 失效重拉；数据 15 秒内视为新鲜；失败重试 1 次</td></tr>
+          <tr><td>api/client.ts</td><td>api()、tokenStore、ApiError</td><td>唯一的 fetch 封装；把 Laravel 返回的 422 校验错误整理成按字段取的消息</td></tr>
+          <tr><td>api/index.ts</td><td>authApi … aiApi、insightsApi</td><td>按模块列出所有接口，页面只调用这里的函数</td></tr>
+          <tr><td>api/types.ts</td><td>DealStage 等</td><td>和后端枚举一一对应，改后端枚举时要一起改</td></tr>
+          <tr><td>pages/PipelinePage</td><td>useMutation + onMutate</td><td>拖卡片时用 <code>lib/pipeline.ts</code> 先在本地挪（乐观更新），失败回滚；同时向 ai 取成交概率显示在卡片上</td></tr>
+          <tr><td>pages/Contacts · PropertiesPage</td><td>MatchesModal</td><td>列表、搜索、表单；可以打开 ai 的买家 ↔ 房源匹配结果</td></tr>
+          <tr><td>pages/AssistantPage</td><td>aiApi.ask</td><td>把整段对话发给 <code>/ai/ask</code>，显示回答和它用到的工具</td></tr>
+          <tr><td>pages/InsightsPage</td><td>insightsApi.get</td><td>读每晚生成的报表，缓存 5 分钟</td></tr>
+          <tr><td>components/useConfirm</td><td>—</td><td>页面内的确认对话框，取代 <code>window.confirm</code></td></tr>
+          <tr><td>nginx.conf.template</td><td>location</td><td><code>/api/ai/</code> 超时 180 秒（一次回答可能多次调用模型），<code>/api/</code> 60 秒；<code>/assets/</code> 缓存一年；其余路径返回 index.html</td></tr>
+        </tbody>
+      </table></div>
+    </article>
+
+    <!-- ===================== api ===================== -->
+    <article class="mod-sec" id="m-api">
+      <h3>2. api <span class="dir">backend/app/ · Laravel 12 · 含 worker、Redis、PostgreSQL</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>核心业务服务，也是唯一写业务表的地方。worker 用同一个镜像，只是启动命令换成 <code>queue:work</code>。</p>
+      <h4>一个请求在后端依次经过</h4>
+<pre class="flow">routes/api.php ── 中间件：auth:sanctum（登录）· full-token / abilities（token 权限）· throttle（限流）
+      │
+      ▼
+Controller ── $request->validate() 校验参数
+      │
+      ├─ 调 Service：PipelineService（读缓存的看板数字）/ LeadIntake（把询盘变成线索）
+      │
+      ├─ Eloquent Model 读写 PostgreSQL
+      │      └─ saved / deleted 事件 → PipelineService::flush() 清掉 Redis 里的看板缓存
+      │
+      └─ dispatch Job → Redis 队列 → worker 执行（换阶段后的记录工作）
+      │
+      ▼
+Resource ── 把模型转成 JSON 返回</pre>
+      <h4>4 组路由，3 种权限</h4>
+<pre class="flow">GET  /health                                   不需要登录
+/public/*        listings · listings/{id} · enquiries     不需要登录，按 IP 限流（询盘 5 次/分钟）
+/integrations/leads                            只认带 leads:write 的受限 token
+其余全部（auth/me、contacts、properties、deals、pipeline、dashboard、insights）
+                                               完整 token；full-token 中间件会挡掉受限 token</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>目录 / 文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>routes/api.php</td><td>4 个路由组</td><td>定义所有接口和它们用的中间件</td></tr>
+          <tr><td>Middleware/RejectLimitedTokens</td><td>别名 full-token</td><td>token 只有 <code>leads:write</code> 权限时返回 403，防止集成用的 token 被拿来操作整个 CRM</td></tr>
+          <tr><td>Controllers/Api/AuthController</td><td>login、me、logout</td><td>登录（每分钟限 10 次）签发 Sanctum token；ai 服务也靠 <code>/auth/me</code> 校验用户</td></tr>
+          <tr><td>Contact / Property / DealController</td><td>apiResource</td><td>标准增删改查，搜索用 <code>LOWER(...) LIKE</code>（PostgreSQL 和 SQLite 都能跑）；Deal 额外有换阶段、加备注、删备注</td></tr>
+          <tr><td>Pipeline / DashboardController</td><td>—</td><td>很薄，直接返回 PipelineService 的结果</td></tr>
+          <tr><td>InsightsController</td><td>analytics_* 表</td><td>读 analytics 每晚生成的报表；表还没生成时返回空结果，不报错</td></tr>
+          <tr><td>PublicListingController</td><td>visible()</td><td>只公开 active 和 under_offer 的房源；按区域、类型、价格、卧室数筛选</td></tr>
+          <tr><td>PublicEnquiryController</td><td>honeypot</td><td>网站询盘：隐藏字段 <code>website</code> 有值就是机器人；交给 LeadIntake，返回 <code>ENQ-00042</code> 这样的编号</td></tr>
+          <tr><td>IntegrationLeadController</td><td>findListing</td><td>外部线索入口：根据 <code>listing_hint</code>（地址或描述）猜是哪套房源，再交给 LeadIntake</td></tr>
+          <tr><td>Services/LeadIntake</td><td>receive()</td><td>在一个事务里：按邮箱找客户（不分大小写），没有就新建；只补空字段，不覆盖经纪人写过的；同一客户同一房源已有未结束的交易就只加备注，否则新建 Lead 交易，分给房源的经纪人</td></tr>
+          <tr><td>Services/PipelineService</td><td>board()、stats()、flush()</td><td>看板和仪表盘数字，Redis 缓存 5 分钟和 1 分钟；数据一变就清</td></tr>
+          <tr><td>Jobs/RecordDealStageChange</td><td>handle()</td><td>worker 执行：写一条 stage_change 动态；成交时把房源改成 sold；最后清缓存。失败最多重试 3 次</td></tr>
+          <tr><td>Models/</td><td>Contact、Property、Deal …</td><td>关联关系、字段类型转换（stage 转成 DealStage 枚举）；Contact、Property、Deal 保存或删除时都会清看板缓存</td></tr>
+          <tr><td>Resources/</td><td>6 个</td><td>决定 JSON 的字段，例如交易带 <code>stage_label</code> 和关联对象；公开房源用单独的 PublicListingResource，不暴露内部字段</td></tr>
+          <tr><td>Enums/</td><td>DealStage 等 4 个</td><td>固定取值；前端 <code>types.ts</code> 里有同样一份</td></tr>
+          <tr><td>Console/CreateIntegrationToken</td><td>rex:integration-token</td><td>签发只有 <code>leads:write</code> 权限的 token，给 lead-pipeline 用</td></tr>
+        </tbody>
+      </table></div>
+      <div class="key">规则：其他服务都不直接写业务表。必须经过 Eloquent，模型事件才会触发清缓存，队列任务才会派发。</div>
+    </article>
+
+    <!-- ===================== ai ===================== -->
+    <article class="mod-sec" id="m-ai">
+      <h3>3. ai <span class="dir">ai/app/ · FastAPI · LangGraph · Claude · pgvector · PyTorch</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>提供三种能力：Ask Rex 对话助手、买家 ↔ 房源匹配、交易成交概率。它可以直接读业务表，但只读；唯一会写的是自己的向量表 <code>ai_documents</code>。</p>
+      <h4>请求进来之后</h4>
+<pre class="flow">main.py（FastAPI，所有路由都在 /api/ai/ 下）
+  │  current_user：auth.py 拿请求里的 token 调 api 的 /auth/me
+  │                （token 无效 → 401；Laravel 连不上 → 503，不会把用户登出）
+  │
+  ├─ POST /ask ───────────► agent.py（LangGraph 状态机）
+  │                           START → agent 节点：llm.py 把对话和工具列表交给 Claude
+  │                                     ├─ Claude 要用工具 → tools 节点：tools.py 并发执行 → 回到 agent
+  │                                     └─ Claude 答完    → END
+  │                           上限：最多调用模型 8 次，只带最近 20 条消息
+  │
+  ├─ GET /matches/properties/{id} ┐
+  ├─ GET /matches/contacts/{id}   ┴► matching.py ── crm.py（预算）+ store.py（语义相似度）
+  │
+  ├─ GET /deals/win-probability ──► scoring.py（已关闭交易的数量变了才重新训练，不到 1 秒）
+  │
+  └─ 后台循环，每 300 秒 ──────────► indexer.py：crm.py 读客户和房源 → embeddings.py 转成向量
+                                                 → store.py 写 ai_documents（内容没变就跳过）</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>main.py</td><td>create_app、production_app</td><td>组装依赖、定义路由、启动后台索引循环；错误统一成 <code>{"message": ...}</code>，和 Laravel 一样，前端可以直接显示</td></tr>
+          <tr><td>auth.py</td><td>LaravelTokenVerifier</td><td>调 <code>/auth/me</code> 校验 token，结果按 token 的哈希缓存 60 秒</td></tr>
+          <tr><td>config.py</td><td>load_settings</td><td>读环境变量：数据库地址、Laravel 地址、模型名、索引间隔</td></tr>
+          <tr><td>agent.py</td><td>build_agent、ask</td><td>LangGraph 图：agent ⇄ tools 两个节点循环；系统提示里带上今天的日期</td></tr>
+          <tr><td>llm.py</td><td>AnthropicLlm</td><td>用 Anthropic 官方 SDK 调 Claude；没配 <code>ANTHROPIC_API_KEY</code> 时 <code>/ask</code> 返回 503，其他功能照常</td></tr>
+          <tr><td>tools.py</td><td>7 个工具、run_tool</td><td>pipeline_summary、semantic_search、search_properties、search_contacts、get_deal、match_buyers_for_property、match_listings_for_contact，全部只读，参数有严格的 JSON Schema</td></tr>
+          <tr><td>matching.py</td><td>buyers_for_property 等</td><td>匹配分 = 0.55 × 预算吻合 + 0.45 × 语义吻合（买家备注 vs 房源描述），每个结果附上理由</td></tr>
+          <tr><td>scoring.py</td><td>train、score_open_deals</td><td>PyTorch 逻辑回归，8 个特征（阶段进度、开了多久、多久没动静、备注数、逾期、预算吻合、价差、是否关联房源）；真实数据少，用 4000 条模拟样本打底；每个特征的贡献就是给中介看的解释</td></tr>
+          <tr><td>crm.py</td><td>PgCrmRepository</td><td>只读 SQL；每次最多返回 25 行</td></tr>
+          <tr><td>embeddings.py</td><td>SentenceTransformerEmbedder</td><td>本地 all-MiniLM-L6-v2 模型（384 维，CPU），文本不发到外部</td></tr>
+          <tr><td>store.py</td><td>PgVectorStore</td><td>在 CRM 自己的 PostgreSQL 里建 pgvector 表 <code>ai_documents</code>；测试时换成内存版</td></tr>
+          <tr><td>indexer.py</td><td>sync_index</td><td>增量同步：新的或改过的记录重新转向量，删掉的移除</td></tr>
+        </tbody>
+      </table></div>
+    </article>
+
+    <!-- ===================== portal + gateway ===================== -->
+    <article class="mod-sec" id="m-portal">
+      <h3>4. portal + gateway <span class="dir">portal/src/ · Next.js 16　gateway/src/ · GraphQL Yoga</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>面向买家的看房网站。浏览器只和 portal 打交道；portal 在自己的服务器上调用 gateway，gateway 再调 CRM 的公开接口。所以浏览器看不到 gateway 的地址，也碰不到 CRM 的内部接口。</p>
+      <h4>买家浏览和提交询盘时</h4>
+<pre class="flow">浏览器 ──► portal（Next.js，页面在服务端渲染）
+             app/page.tsx              列表 + 筛选 ─┐
+             app/listings/[id]/page.tsx 详情 + 相似 ─┼─ lib/gateway.ts 的 gql()：读请求缓存 30 秒
+             EnquiryForm.tsx ── Server Action submitEnquiry（actions.ts）
+                                 └─ gql()：不缓存，带上买家 IP
+                   │  GraphQL（只在服务器之间传）
+                   ▼
+           gateway（GraphQL Yoga，:4000/graphql）
+             app.ts       每个请求新建一个 CrmPublicApi，带上 X-Forwarded-For
+             schema.ts    Query：listings、listing、Listing.similar　Mutation：submitEnquiry
+             upstream.ts  调 /api/public/*，不带任何凭证
+                   │
+                   ▼
+           api：PublicListingController / PublicEnquiryController → LeadIntake</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>portal/app/page.tsx</td><td>SearchPage</td><td>从地址栏参数解析筛选条件（<code>lib/listings.ts</code> 的 parseSearch），查询列表并分页</td></tr>
+          <tr><td>portal/app/listings/[id]/page.tsx</td><td>generateMetadata</td><td>详情页，一次查询同时取房源和 3 套相似房源；找不到返回 404；页面标题跟着房源变</td></tr>
+          <tr><td>EnquiryForm.tsx · actions.ts</td><td>useActionState</td><td>表单提交走 Server Action，在 portal 服务器上运行；带隐藏的 honeypot 字段；把 gateway 的字段错误显示到对应输入框</td></tr>
+          <tr><td>portal/lib/gateway.ts</td><td>gql()、GatewayError</td><td>服务端 GraphQL 客户端，不会进入浏览器的代码包</td></tr>
+          <tr><td>portal/lib/listings.ts</td><td>查询语句、类型</td><td>集中放 GraphQL 查询、筛选参数解析、翻页链接</td></tr>
+          <tr><td>gateway/app.ts</td><td>createGateway</td><td>Yoga 服务；只有带公开错误码的错误会原样返回，其他错误（bug、上游细节）一律打码</td></tr>
+          <tr><td>gateway/schema.ts</td><td>typeDefs + resolvers</td><td>把 CRM 的 JSON 转成 GraphQL：字段改成驼峰命名，价格格式化成 <code>priceLabel</code>（没价格显示 Contact agent），similar 找同类型、价格相差 25% 以内的房源</td></tr>
+          <tr><td>gateway/upstream.ts</td><td>CrmPublicApi</td><td>调 CRM 公开接口；把 CRM 返回的错误转成 UpstreamError</td></tr>
+        </tbody>
+      </table></div>
+    </article>
+
+    <!-- ===================== mcp ===================== -->
+    <article class="mod-sec" id="m-mcp">
+      <h3>5. mcp <span class="dir">mcp/src/ · TypeScript · MCP SDK</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>让 Claude Code 和 Claude Desktop 用自然语言操作 CRM。它在本机作为一个子进程运行，通过标准输入输出和 Claude 通信，背后调用的就是网页端用的同一套 API。</p>
+      <h4>Claude 调用一个工具时</h4>
+<pre class="flow">Claude Code / Desktop ── stdio ──► index.ts（没有 REX_API_TOKEN 就提示 npm run login 并退出）
+                                     │
+                                   server.ts   9 个工具 + 1 个资源（pipeline）
+                                     │         出错时返回 isError 和具体的字段错误，Claude 能看懂并改正
+                                     ▼
+                                   api.ts（RexApi）── Bearer token ──► /api/*（Laravel）
+                                                                 └── ask_rex ──► /api/ai/ask
+                                     │
+                                   format.ts   把 JSON 结果整理成简短的文字</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>index.ts</td><td>StdioServerTransport</td><td>入口：读取 <code>REX_API_URL</code>（默认 localhost:8080/api）和 <code>REX_API_TOKEN</code>，连上 stdio</td></tr>
+          <tr><td>server.ts</td><td>registerTool × 9</td><td>只读：search_contacts、search_properties、get_pipeline、get_deal、dashboard_stats、ask_rex。会写：move_deal_stage、add_deal_note、create_contact。说明里要求改成 won / lost 前先和用户确认；没有任何删除工具</td></tr>
+          <tr><td>api.ts</td><td>RexApi、RexApiError</td><td>每个工具对应一个 HTTP 调用；写操作同样经过 Laravel 的校验、清缓存和队列</td></tr>
+          <tr><td>format.ts</td><td>pipelineSummary 等</td><td>把结果压缩成模型和人都容易读的几行文字</td></tr>
+          <tr><td>login.ts</td><td>npm run login</td><td>在终端输入 CRM 账号密码，换一个 token 打印出来</td></tr>
+        </tbody>
+      </table></div>
+      <div class="key">配置在仓库根目录的 <code>.mcp.json</code>：<code>node mcp/dist/index.js</code>，用之前要先 <code>npm run build</code>。</div>
+    </article>
+
+    <!-- ===================== lead-pipeline ===================== -->
+    <article class="mod-sec" id="m-lead">
+      <h3>6. lead-pipeline <span class="dir">lead-pipeline/leads/ · AWS SAM · Lambda (Python)</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>把房产平台（realestate.com.au、Domain 等）发来的询盘邮件自动变成 CRM 线索。设计重点是：同一封邮件只处理一次，失败能重试，处理不了的不会丢。</p>
+      <h4>一封邮件经过</h4>
+<pre class="flow">SES 收信 → S3 的 inbox/ ──（ObjectCreated 事件）──► handler.py（Lambda 入口）
+   _deps()：每个 Lambda 容器只创建一次 S3 / DynamoDB / 抽取器 / CRM 客户端；CRM token 从 SSM 读取
+   └─► pipeline.process_email
+         email_parse    原始邮件 → 发件人、主题、正文
+         ledger.claim   DynamoDB 条件写入 Message-ID；已经处理过 → duplicate，结束
+         extract        ClaudeExtractor（Bedrock，结构化输出）或 RuleExtractor（规则）
+                          不是询盘 → ignored
+         crm.post_lead  POST /api/integrations/leads（受限 token）
+                          CRM 返回 422（数据不对）→ rejected，记录下来等人看，不重试
+                          网络错误 / 5xx → 抛出异常 → Lambda 自动重试
+                                         → 仍然失败进入 SQS 死信队列 → CloudWatch 告警
+         ledger.finish  processed，记下 CRM 返回的编号</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>handler.py</td><td>lambda_handler</td><td>处理 S3 事件里的每个文件；依赖缓存在容器里，后续调用复用</td></tr>
+          <tr><td>pipeline.py</td><td>process_email、Outcome</td><td>一封邮件的完整流程，结果是 processed / ignored / duplicate / rejected 之一；没配 CRM 地址时记成 extracted，以后可以重放</td></tr>
+          <tr><td>email_parse.py</td><td>parse_email</td><td>解析 SES 存下来的原始邮件，HTML 转纯文本</td></tr>
+          <tr><td>ledger.py</td><td>claim、finish</td><td>按 Message-ID 去重（S3 事件至少投递一次，可能重复）；保存审计记录，90 天后自动过期</td></tr>
+          <tr><td>extract.py</td><td>ClaudeExtractor、RuleExtractor</td><td>Claude 版：按 <code>LEAD_SCHEMA</code> 输出结构化结果，任何格式的邮件都能读；规则版：本地和测试用，不花钱</td></tr>
+          <tr><td>crm.py</td><td>CrmClient</td><td>调 CRM 接口；区分可以重试的错误和不能重试的错误</td></tr>
+          <tr><td>local.py</td><td>--seed</td><td>本地用 LocalStack 模拟 S3 和 DynamoDB，轮询 inbox/，跑同一个 process_email</td></tr>
+          <tr><td>template.yaml</td><td>SAM 模板</td><td>定义 S3 桶、DynamoDB 表、Lambda、死信队列、告警，以及最小权限（只能读指定的 SSM 参数）</td></tr>
+        </tbody>
+      </table></div>
+    </article>
+
+    <!-- ===================== analytics ===================== -->
+    <article class="mod-sec" id="m-analytics">
+      <h3>7. analytics <span class="dir">analytics/rex_analytics/ · PySpark</span><a class="top" href="#canvas">回到全景图 ↑</a></h3>
+      <p>每晚跑一次的报表作业：读 CRM 的表，算出 5 张报表，写回 PostgreSQL 给 Insights 页用，也可以写到云上数仓。同一份代码本地和 Databricks 上都能跑。</p>
+      <h4>一次运行</h4>
+<pre class="flow">job.py  run()
+  spark_session()     本地 local[*]（shuffle 分区设成 8，数据量小）；或 Databricks serverless
+  读  read_tables      JDBC，只取白名单里的列（不含姓名、联系方式、备注）
+      read_snapshot    或者读之前导出的 Parquet 快照（Databricks 连不到 CRM 数据库时用）
+  算  transforms.build_marts → fact_deals、suburb_market、lead_funnel、agent_performance、stage_velocity
+  写  configured_sinks()     每张报表写到每个目标，覆盖写
+  最后写一行 run_info，记录这次的运行时间
+        │
+        ▼
+  api 的 InsightsController 读 analytics_* 表 → web 的 InsightsPage</pre>
+      <div class="tbl"><table>
+        <thead><tr><th>文件</th><th>关键内容</th><th>职责</th></tr></thead>
+        <tbody>
+          <tr><td>job.py</td><td>run、COLUMNS</td><td>流程编排；<code>COLUMNS</code> 白名单控制从 CRM 取哪些列；可选 <code>EXPORT_RAW_PATH</code> 导出快照</td></tr>
+          <tr><td>transforms.py</td><td>5 个函数</td><td>都是 DataFrame 进、DataFrame 出的纯函数，可以单元测试：成交事实表、区域行情、线索来源漏斗、经纪人月度业绩、各阶段停留时长</td></tr>
+          <tr><td>sinks.py</td><td>4 个 Sink</td><td>PostgresSink 写 <code>analytics_*</code>；ParquetSink 写文件；DeltaTableSink 写 Databricks 表；SnowflakeSink 写 Snowflake（优先用密钥对登录）</td></tr>
+          <tr><td>databricks.yml</td><td>Asset Bundle</td><td>在 Databricks 上定时跑（每天悉尼时间凌晨 3 点，目前暂停，按需手动跑）</td></tr>
+        </tbody>
+      </table></div>
+    </article>
+  </section>
+</main>
+
+<script>
+(function () {
+  // ---------- Data: modules, files, connections ----------
+  const F = (id, nm, ds) => ({ id, nm, ds, kind: 'full' });
+  const C = (id, nm, ds) => ({ id, nm, ds, kind: 'chip' });
+  const X = (id, nm, ds) => ({ id, nm, ds, kind: 'ext' });
+
+  const modules = [
+    { id: 'web', area: 'web', title: 'web', dir: 'frontend/', who: '中介使用 · localhost:8080', tech: 'React 19 · Vite · TanStack Query · nginx', groups: [
+      { gl: '入口', chips: true, nodes: [
+        C('web-main', 'main.tsx', '挂载 React，提供 QueryClient 和路由。'),
+        C('web-app', 'App.tsx', '6 个页面的路由；没登录就跳到 /login。'),
+        C('web-auth', 'auth.tsx', '登录状态 Context：login / logout / 当前用户，token 存在 localStorage。') ] },
+      { gl: 'pages/', chips: true, nodes: [
+        C('web-p-dash', 'DashboardPage', '仪表盘数字和看板概览。'),
+        C('web-p-pipe', 'PipelinePage', '拖拽看板、交易详情、换阶段（先在本地挪卡片，失败再回滚）。'),
+        C('web-p-contacts', 'ContactsPage', '客户列表、搜索、表单。'),
+        C('web-p-props', 'PropertiesPage', '房源列表、筛选、查看匹配的买家。'),
+        C('web-p-assist', 'AssistantPage', 'Ask Rex 对话界面。'),
+        C('web-p-ins', 'InsightsPage', '每晚报表：区域行情、线索漏斗、经纪人业绩。'),
+        C('web-p-login', 'LoginPage', '登录页。') ] },
+      { gl: 'components/ · lib/', chips: true, nodes: [
+        C('web-c-layout', 'Layout', '侧边栏和页面框架。'),
+        C('web-c-matches', 'MatchesModal', '买家 ↔ 房源匹配结果弹窗，数据来自 ai。'),
+        C('web-c-confirm', 'useConfirm', '页面内的确认对话框（不用 window.confirm）。'),
+        C('web-l-pipe', 'lib/pipeline.ts', '拖卡片时本地先挪的纯函数。'),
+        C('web-l-assist', 'lib/assistant.ts', '对话消息的整理。'),
+        C('web-l-ins', 'lib/insights.ts', '报表数据的整理。'),
+        C('web-l-qc', 'lib/queryClient.ts', 'TanStack Query 的默认设置。'),
+        C('web-l-fmt', 'lib/format.ts', '金额（整数澳元）和日期格式化。') ] },
+      { gl: 'api/', nodes: [
+        F('web-api-index', 'api/index.ts', '按模块分的接口函数：auth、contacts、properties、deals、pipeline、dashboard、insights、ai。'),
+        F('web-api-client', 'api/client.ts', '唯一的 fetch 封装：自动带 token，401 时自动登出。'),
+        C('web-api-types', 'api/types.ts', '和后端枚举、接口对应的 TypeScript 类型。') ] },
+      { gl: '部署', nodes: [
+        F('web-nginx', 'nginx.conf.template', '/api/ai/ → ai，/api/ → api，其余返回 index.html。') ] },
+    ] },
+
+    { id: 'mcp', area: 'mcp', title: 'mcp', dir: 'mcp/', who: 'Claude Code / Claude Desktop 使用', tech: 'TypeScript · MCP SDK · stdio', groups: [
+      { gl: '服务', nodes: [
+        F('mcp-index', 'index.ts', 'stdio 入口，读取 REX_API_URL 和 REX_API_TOKEN。'),
+        F('mcp-server', 'server.ts', '注册 9 个工具，把工具调用翻译成 CRM 接口调用。') ] },
+      { gl: '9 个工具', chips: true, nodes: [
+        C('mcp-t1', 'search_contacts', '按名字、类型搜索客户。'),
+        C('mcp-t2', 'search_properties', '按区域、价格、状态搜索房源。'),
+        C('mcp-t3', 'get_pipeline', '读看板。'),
+        C('mcp-t4', 'get_deal', '读一笔交易和它的动态。'),
+        C('mcp-t5', 'dashboard_stats', '读仪表盘数字。'),
+        C('mcp-t6', 'ask_rex', '把问题转给 ai 的 /ai/ask。'),
+        C('mcp-t7', 'move_deal_stage', '换阶段（改成 won / lost 前要和用户确认）。'),
+        C('mcp-t8', 'add_deal_note', '加备注。'),
+        C('mcp-t9', 'create_contact', '新建客户。') ] },
+      { gl: '客户端', nodes: [
+        F('mcp-api', 'api.ts', 'REST 客户端：所有读写都走 Laravel，所以校验、清缓存、队列任务和网页端一致。'),
+        C('mcp-format', 'format.ts', '把结果整理成模型好读的文字。'),
+        C('mcp-login', 'login.ts', 'npm run login：用账号密码换一个 token。') ] },
+    ] },
+
+    { id: 'portal', area: 'portal', title: 'portal', dir: 'portal/', who: '买家使用 · localhost:3000', tech: 'Next.js 16 · 服务端渲染', groups: [
+      { gl: '页面 app/', nodes: [
+        F('portal-home', 'app/page.tsx', '房源列表和筛选。'),
+        F('portal-detail', 'app/listings/[id]/page.tsx', '房源详情和相似房源。'),
+        F('portal-enq', 'EnquiryForm.tsx · actions.ts', '预约看房表单，用 Server Action 提交 submitEnquiry。') ] },
+      { gl: '其他', chips: true, nodes: [
+        C('portal-card', 'ListingCard.tsx', '列表里的一张房源卡片。'),
+        C('portal-lst', 'lib/listings.ts', '筛选参数和格式化。') ] },
+      { gl: 'lib/', nodes: [
+        F('portal-gql', 'lib/gateway.ts', '服务端 GraphQL 客户端，不在浏览器里运行；读请求短暂缓存。') ] },
+    ] },
+
+    { id: 'gateway', area: 'gateway', title: 'gateway', dir: 'gateway/', who: '只给 portal 用 · localhost:4000/graphql', tech: 'GraphQL Yoga · Node', groups: [
+      { gl: '服务', nodes: [
+        C('gw-index', 'index.ts', '启动 HTTP 服务。'),
+        F('gw-app', 'app.ts', 'Yoga 服务；从 X-Forwarded-For 取买家的 IP，转给 CRM 做限流。'),
+        F('gw-schema', 'schema.ts', 'Query：listings、listing（含 similar）。Mutation：submitEnquiry。'),
+        F('gw-up', 'upstream.ts', '调 CRM 的 /api/public/*，不带任何凭证。') ] },
+    ] },
+
+    { id: 'ai', area: 'ai', title: 'ai', dir: 'ai/app/', who: '被 web 和 mcp 调用 · localhost:8001', tech: 'FastAPI · LangGraph · Claude · pgvector · PyTorch', groups: [
+      { gl: '接口', nodes: [
+        F('ai-main', 'main.py', '/api/ai/ask、matches、win-probability、reindex；后台每 300 秒同步一次向量索引。'),
+        F('ai-auth', 'auth.py', '拿调用方的 token 去调 api 的 /auth/me，结果按 token 缓存 60 秒。'),
+        C('ai-config', 'config.py', '从环境变量读配置。') ] },
+      { gl: 'Ask Rex 智能体', nodes: [
+        F('ai-agent', 'agent.py', 'LangGraph 状态机：agent ⇄ tools 循环，直到 Claude 不再调用工具。'),
+        F('ai-llm', 'llm.py', '用 Anthropic 官方 SDK 调 Claude。'),
+        F('ai-tools', 'tools.py', '7 个只读工具：pipeline_summary、semantic_search、search_properties、search_contacts、get_deal、两个 match_*。') ] },
+      { gl: '模型', nodes: [
+        F('ai-match', 'matching.py', '匹配分 = 0.55 × 预算吻合 + 0.45 × 语义吻合，并给出理由。'),
+        F('ai-score', 'scoring.py', 'PyTorch 逻辑回归，8 个特征，每个特征的贡献就是解释。') ] },
+      { gl: '数据', nodes: [
+        F('ai-crm', 'crm.py', '只读 SQL 查业务表；写入一律走 api。'),
+        C('ai-indexer', 'indexer.py', '增量同步向量：内容哈希没变就跳过。'),
+        C('ai-emb', 'embeddings.py', '本地 sentence-transformers（CPU），数据不出集群。'),
+        F('ai-store', 'store.py', 'pgvector 向量表 ai_documents，建在 CRM 自己的 PostgreSQL 里。') ] },
+      { gl: '外部', nodes: [
+        X('ai-claude', 'Claude API', 'Anthropic 的模型服务，按用量计费；没配 ANTHROPIC_API_KEY 时 /ask 返回 503。') ] },
+    ] },
+
+    { id: 'api', area: 'api', title: 'api', dir: 'backend/app/', who: '唯一写业务数据的服务 · localhost:8000', tech: 'Laravel 12 · Sanctum · Eloquent', wide: true, groups: [
+      { gl: '路由 · 中间件', nodes: [
+        F('api-routes', 'routes/api.php', '4 组路由：health / 公开 / 外部线索 / 需要完整登录。'),
+        F('api-reject', 'RejectLimitedTokens', 'full-token 中间件：只有 leads:write 的受限 token 进不来。'),
+        C('api-cmd', 'rex:integration-token', 'artisan 命令：签发 leads:write 受限 token。') ] },
+      { gl: 'Controllers', nodes: [
+        F('api-auth', 'AuthController', '登录（限流）、/auth/me、登出。'),
+        F('api-crud', 'Contact / Property / DealController', '增删改查；Deal 还有换阶段和备注。'),
+        F('api-pipe', 'Pipeline / DashboardController', '很薄，直接调 PipelineService。'),
+        F('api-insights', 'InsightsController', '读 analytics 生成的 analytics_* 表。'),
+        F('api-public', 'PublicListing / PublicEnquiryController', '公开房源和询盘，按 IP 限流。'),
+        F('api-intlead', 'IntegrationLeadController', '外部线索入口，交给 LeadIntake。') ] },
+      { gl: 'Services · Jobs', nodes: [
+        F('api-pipesvc', 'PipelineService', '看板和仪表盘数字，缓存在 Redis；数据一变就清。'),
+        F('api-leadintake', 'LeadIntake', '询盘 → 客户（按邮箱匹配）+ Lead 交易 + 备注；同一房源重复询盘只加备注。'),
+        F('api-job', 'Jobs/RecordDealStageChange', '换阶段后的记录工作，派发到队列，由 worker 执行。') ] },
+      { gl: 'Models · 输出', nodes: [
+        F('api-models', 'Models/', 'Contact、Property、Deal、DealActivity、User。保存或删除时触发清缓存。'),
+        C('api-res', 'Resources/', '6 个 JSON 输出格式，包括公开房源用的 PublicListingResource。'),
+        C('api-enums', 'Enums/', '交易阶段、客户类型、房源类型、房源状态；前端 types.ts 里有同样一份。') ] },
+    ] },
+
+    { id: 'lead', area: 'lead', title: 'lead-pipeline', dir: 'lead-pipeline/leads/', who: '处理房产平台的询盘邮件', tech: 'AWS SAM · Lambda (Python)', groups: [
+      { gl: '处理流程', nodes: [
+        F('lead-handler', 'handler.py', 'Lambda 入口：S3 的 inbox/ 有新邮件就触发。'),
+        F('lead-pipe', 'pipeline.py', '一封邮件：解析 → 认领 → 抽取 → 写 CRM → 记录结果。'),
+        C('lead-parse', 'email_parse.py', '原始邮件 → 正文、发件人、主题。'),
+        F('lead-ledger', 'ledger.py', 'DynamoDB 按 Message-ID 做条件写入，同一封邮件只处理一次；记录保留 90 天。'),
+        F('lead-extract', 'extract.py', '抽取客户信息：规则，或 Bedrock 上的 Claude（结构化输出）。'),
+        F('lead-crm', 'crm.py', 'POST /api/integrations/leads，用受限 token。'),
+        C('lead-local', 'local.py', '本地用 LocalStack 跑同一套流程。') ] },
+      { gl: '外部（AWS）', nodes: [
+        X('lead-aws', 'S3 · DynamoDB · SQS · CloudWatch · Bedrock', '失败自动重试，多次失败进 SQS 死信队列并触发 CloudWatch 告警。') ] },
+    ] },
+
+    { id: 'pg', area: 'pg', title: 'PostgreSQL', dir: 'pgvector/pgvector:pg16', who: '所有数据', tech: '业务表由 Laravel 迁移管理', wide: true, groups: [
+      { gl: '业务表（Laravel）', nodes: [
+        F('pg-biz', '业务表', 'users · contacts · properties · deals · deal_activities · personal_access_tokens。只有 api 和 worker 写。') ] },
+      { gl: '向量（ai）', nodes: [
+        F('pg-vec', 'ai_documents', '客户和房源的文本向量，ai 建表并写入。') ] },
+      { gl: '报表（analytics）', nodes: [
+        F('pg-an', 'analytics_*', 'suburb_market · lead_funnel · agent_performance · stage_velocity · run_info，每晚重写。') ] },
+    ] },
+
+    { id: 'worker', area: 'worker', title: 'worker', dir: '与 api 同一镜像', who: '后台执行队列任务', tech: 'php artisan queue:work', groups: [
+      { gl: '执行', nodes: [
+        F('wk-q', 'queue:work', '从 Redis 取任务；到最长运行时间后退出，Docker 会自动重启它。'),
+        F('wk-job', 'RecordDealStageChange::handle', '写一条 stage_change 动态；成交时把房源改成已售；最后清缓存。') ] },
+    ] },
+
+    { id: 'redis', area: 'redis', title: 'Redis', dir: 'redis:7', who: '缓存 + 队列', tech: '', groups: [
+      { gl: '内容', nodes: [
+        F('rd-cache', '缓存', 'pipeline:board（5 分钟）· dashboard:stats（1 分钟），数据变化时提前清掉。'),
+        F('rd-queue', '队列', 'default 队列，放 RecordDealStageChange 任务。') ] },
+    ] },
+
+    { id: 'analytics', area: 'analytics', title: 'analytics', dir: 'analytics/rex_analytics/', who: '每晚跑一次', tech: 'PySpark · Delta · Databricks · Snowflake', wide: true, groups: [
+      { gl: '作业', nodes: [
+        F('an-job', 'job.py', '用 JDBC 读业务表，生成报表，写到各个目标。') ] },
+      { gl: '计算', nodes: [
+        F('an-tr', 'transforms.py', '纯函数：fact_deals、suburb_market、lead_funnel、agent_performance、stage_velocity。') ] },
+      { gl: '输出', nodes: [
+        F('an-sinks', 'sinks.py', 'Postgres 的 analytics_* 表（Insights 页读）、Parquet、Delta、Snowflake。'),
+        X('an-ext', 'Parquet · Databricks · Snowflake', '云上数仓，配置了才会写。') ] },
+    ] },
+  ];
+
+  // kind: sync | async. o1/o2 shift an end along the card edge; t places the label along the curve.
+  const edges = [
+    { id: 'e-web-api', from: 'web-nginx', to: 'api-routes', label: '/api/*', o1: 46, t: 0.35 },
+    { id: 'e-web-ai', from: 'web-nginx', to: 'ai-main', label: '/api/ai/*', o1: -46, t: 0.5 },
+    { id: 'e-mcp-api', from: 'mcp-api', to: 'api-routes', label: 'REST · 完整 token', o1: 40, o2: 40, t: 0.42 },
+    { id: 'e-mcp-ai', from: 'mcp-api', to: 'ai-main', label: 'ask_rex', o1: -40, o2: 40, t: 0.66 },
+    { id: 'e-portal-gw', from: 'portal-gql', to: 'gw-app', label: 'GraphQL' },
+    { id: 'e-gw-api', from: 'gw-up', to: 'api-public', label: '/api/public/*', t: 0.5 },
+    { id: 'e-ai-auth', from: 'ai-auth', to: 'api-auth', label: '/auth/me 验 token' },
+    { id: 'e-lead-api', from: 'lead-crm', to: 'api-intlead', label: 'leads:write' },
+    { id: 'e-api-pg', from: 'api-models', to: 'pg-biz', label: 'Eloquent 读写', o2: 40 },
+    { id: 'e-api-an', from: 'api-insights', to: 'pg-an', label: '读报表', t: 0.6 },
+    { id: 'e-api-cache', from: 'api-pipesvc', to: 'rd-cache', label: '缓存', o2: -36, t: 0.45 },
+    { id: 'e-api-queue', from: 'api-job', to: 'rd-queue', label: '派发任务', o1: 30, o2: 36, kind: 'async', t: 0.62 },
+    { id: 'e-q-wk', from: 'rd-queue', to: 'wk-q', label: '取任务', kind: 'async' },
+    { id: 'e-wk-pg', from: 'wk-job', to: 'pg-biz', label: '写动态', kind: 'async' },
+    { id: 'e-ai-pg', from: 'ai-crm', to: 'pg-biz', label: '只读 SQL', o2: -40, t: 0.4 },
+    { id: 'e-ai-vec', from: 'ai-store', to: 'pg-vec', label: '向量读写', o1: 40, t: 0.62 },
+    { id: 'e-an-read', from: 'an-job', to: 'pg-biz', label: 'JDBC 读', kind: 'async' },
+    { id: 'e-an-write', from: 'an-sinks', to: 'pg-an', label: '写 analytics_*', kind: 'async' },
+  ];
+
+  const flows = [
+    { title: '拖卡片换阶段', edges: ['e-web-api', 'e-api-pg', 'e-api-cache', 'e-api-queue', 'e-q-wk', 'e-wk-pg'],
+      nodes: ['web-p-pipe', 'web-l-pipe', 'web-api-index', 'web-api-client', 'web-nginx', 'api-routes', 'api-crud', 'api-models', 'pg-biz', 'api-pipesvc', 'rd-cache', 'api-job', 'rd-queue', 'wk-q', 'wk-job'],
+      steps: ['PipelinePage 用 lib/pipeline.ts 先在本地挪卡片', 'api/client.ts 发 PATCH /api/deals/{id}/stage，nginx 转给 api', 'DealController 校验后通过 Eloquent 写 deals 表，模型事件清掉 Redis 里的看板缓存', '派发 RecordDealStageChange 到 Redis 队列，请求立即返回', 'worker 取出任务：写 stage_change 动态，成交时把房源改成已售，再清一次缓存', '前端重新拉取看板和仪表盘；如果请求失败就回滚'] },
+    { title: '买家预约看房', edges: ['e-portal-gw', 'e-gw-api', 'e-api-pg', 'e-api-cache'],
+      nodes: ['portal-detail', 'portal-enq', 'portal-gql', 'gw-app', 'gw-schema', 'gw-up', 'api-routes', 'api-public', 'api-leadintake', 'api-models', 'pg-biz', 'rd-cache'],
+      steps: ['买家在房源详情页填表，Server Action 在 Next.js 服务端运行', 'lib/gateway.ts 发 GraphQL mutation submitEnquiry', 'gateway 的 schema.ts 处理，upstream.ts 调 POST /api/public/enquiries（带上买家 IP 做限流）', 'PublicEnquiryController 交给 LeadIntake：按邮箱找客户或新建，建 Lead 交易分给该房源的经纪人，询盘内容记成备注', '写入通过 Eloquent，看板缓存被清，新线索马上出现在中介的看板上'] },
+    { title: '邮件线索入库', edges: ['e-lead-api', 'e-api-pg', 'e-api-cache'],
+      nodes: ['lead-aws', 'lead-handler', 'lead-pipe', 'lead-parse', 'lead-ledger', 'lead-extract', 'lead-crm', 'api-routes', 'api-intlead', 'api-leadintake', 'api-models', 'pg-biz', 'rd-cache'],
+      steps: ['平台询盘邮件存进 S3 的 inbox/，触发 Lambda（handler.py）', 'email_parse 解析邮件，ledger 在 DynamoDB 认领 Message-ID，重复投递直接跳过', 'extract 用规则或 Bedrock 上的 Claude 抽出姓名、邮箱、电话、预算', 'crm.py 用受限 token POST /api/integrations/leads，同样交给 LeadIntake', '失败自动重试，多次失败进死信队列并告警'] },
+    { title: 'Ask Rex 提问', edges: ['e-web-ai', 'e-ai-auth', 'e-ai-pg', 'e-ai-vec'],
+      nodes: ['web-p-assist', 'web-l-assist', 'web-api-index', 'web-api-client', 'web-nginx', 'ai-main', 'ai-auth', 'api-auth', 'ai-agent', 'ai-llm', 'ai-claude', 'ai-tools', 'ai-crm', 'ai-store', 'pg-biz', 'pg-vec'],
+      steps: ['AssistantPage 发 POST /api/ai/ask，nginx 转给 ai', 'auth.py 拿同一个 token 问 api 的 /auth/me，确认是登录用户', 'agent.py 把问题和工具列表交给 Claude（llm.py）', 'Claude 选工具，tools.py 执行：crm.py 只读查业务表，或在 pgvector 里语义搜索', '结果交回 Claude，循环到它给出最终回答'] },
+    { title: '每晚报表', edges: ['e-an-read', 'e-an-write', 'e-api-an', 'e-web-api'],
+      nodes: ['an-job', 'an-tr', 'an-sinks', 'an-ext', 'pg-biz', 'pg-an', 'api-insights', 'api-routes', 'web-nginx', 'web-api-client', 'web-api-index', 'web-p-ins'],
+      steps: ['job.py 用 JDBC 读业务表（只取需要的列）', 'transforms.py 算出 5 张报表', 'sinks.py 写回 Postgres 的 analytics_* 表，也可以写 Parquet、Databricks、Snowflake', '中介打开 Insights 页，InsightsController 读 analytics_* 返回'] },
+  ];
+
+  // ---------- Render cards ----------
+  const canvas = document.getElementById('canvas');
+  const svg = document.getElementById('edges');
+  const info = document.getElementById('info');
+  const nodeIndex = {};   // id -> { node, module, el }
+
+  function h(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+  for (const m of modules) {
+    const card = h('section', 'card' + (m.wide ? ' wide' : ''));
+    card.style.gridArea = m.area;
+    card.dataset.module = m.id;
+    const head = h('header');
+    head.appendChild(h('div', 'who', m.who));
+    const h2 = h('h2', null, m.title);
+    h2.appendChild(h('span', 'dir', m.dir));
+    const sec = { web: 'web', mcp: 'mcp', portal: 'portal', gateway: 'portal', ai: 'ai', api: 'api', pg: 'api', worker: 'api', redis: 'api', lead: 'lead', analytics: 'analytics' }[m.id];
+    if (sec) { const a = h('a', 'more', '解析 ↓'); a.href = '#m-' + sec; h2.appendChild(a); }
+    head.appendChild(h2);
+    if (m.tech) head.appendChild(h('div', 'tech', m.tech));
+    card.appendChild(head);
+    const groups = h('div', 'groups');
+    for (const g of m.groups) {
+      const ge = h('div', 'group');
+      ge.appendChild(h('div', 'gl', g.gl));
+      const wrap = g.chips ? h('div', 'chips') : ge;
+      for (const n of g.nodes) {
+        const b = h('button', 'n ' + (n.kind === 'chip' ? 'chip' : 'full') + (n.kind === 'ext' ? ' ext' : ''));
+        b.type = 'button'; b.id = 'n-' + n.id; b.dataset.id = n.id;
+        if (n.kind === 'chip') b.textContent = n.nm;
+        else { b.appendChild(h('span', 'nm', n.nm)); b.appendChild(h('span', 'ds', n.ds)); }
+        b.setAttribute('aria-label', n.nm + '：' + n.ds);
+        wrap.appendChild(b);
+        nodeIndex[n.id] = { node: n, module: m, el: b };
+      }
+      if (g.chips) ge.appendChild(wrap);
+      groups.appendChild(ge);
+    }
+    card.appendChild(groups);
+    canvas.appendChild(card);
+  }
+
+  // ---------- Draw connectors ----------
+  const NS = 'http://www.w3.org/2000/svg';
+  function svgEl(tag, attrs, parent) { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent.appendChild(e); return e; }
+  function rel(el) {
+    const c = canvas.getBoundingClientRect(), r = el.getBoundingClientRect();
+    return { l: r.left - c.left, t: r.top - c.top, r: r.right - c.left, b: r.bottom - c.top, cx: (r.left + r.right) / 2 - c.left, cy: (r.top + r.bottom) / 2 - c.top };
+  }
+  function bez(p0, p1, p2, p3, t) {
+    const u = 1 - t;
+    return { x: u*u*u*p0.x + 3*u*u*t*p1.x + 3*u*t*t*p2.x + t*t*t*p3.x, y: u*u*u*p0.y + 3*u*u*t*p1.y + 3*u*t*t*p2.y + t*t*t*p3.y };
+  }
+
+  function draw() {
+    svg.innerHTML = '';
+    svg.setAttribute('width', canvas.scrollWidth);
+    svg.setAttribute('height', canvas.scrollHeight);
+    for (const e of edges) {
+      const S = nodeIndex[e.from], T = nodeIndex[e.to];
+      const cs = rel(S.el.closest('.card')), ct = rel(T.el.closest('.card'));
+      const s = rel(S.el), t = rel(T.el);
+      const o1 = e.o1 || 0, o2 = e.o2 || 0;
+      const rowsOverlap = ct.t < cs.b && ct.b > cs.t;
+      let p0, p3, dir;
+      if (rowsOverlap && ct.l >= cs.r) { p0 = { x: cs.r, y: s.cy + o1 }; p3 = { x: ct.l, y: t.cy + o2 }; dir = 'h'; }
+      else if (rowsOverlap && ct.r <= cs.l) { p0 = { x: cs.l, y: s.cy + o1 }; p3 = { x: ct.r, y: t.cy + o2 }; dir = 'h'; }
+      else if (ct.t >= cs.b) { p0 = { x: s.cx + o1, y: cs.b }; p3 = { x: t.cx + o2, y: ct.t }; dir = 'v'; }
+      else { p0 = { x: s.cx + o1, y: cs.t }; p3 = { x: t.cx + o2, y: ct.b }; dir = 'v'; }
+
+      let p1, p2;
+      if (dir === 'h') { const dx = (p3.x - p0.x) / 2; p1 = { x: p0.x + dx, y: p0.y }; p2 = { x: p3.x - dx, y: p3.y }; }
+      else { const dy = (p3.y - p0.y) / 2; p1 = { x: p0.x, y: p0.y + dy }; p2 = { x: p3.x, y: p3.y - dy }; }
+
+      // Stop the line short of the card so the arrowhead sits fully in the gutter.
+      const ang = dir === 'h' ? (p3.x > p0.x ? 0 : Math.PI) : (p3.y > p0.y ? Math.PI / 2 : -Math.PI / 2);
+      const tip = { x: p3.x - Math.cos(ang) * 3, y: p3.y - Math.sin(ang) * 3 };
+      const base = { x: tip.x - Math.cos(ang) * 9, y: tip.y - Math.sin(ang) * 9 };
+      const p2b = { x: p2.x, y: p2.y };
+
+      const g = svgEl('g', { class: 'edge' + (e.kind === 'async' ? ' async' : ''), 'data-id': e.id }, svg);
+      svgEl('path', { d: `M${p0.x},${p0.y} C${p1.x},${p1.y} ${p2b.x},${p2b.y} ${base.x},${base.y}` }, g);
+      const a = 0.45, L = 10;
+      svgEl('polygon', { points: [
+        [tip.x, tip.y],
+        [tip.x - L * Math.cos(ang - a), tip.y - L * Math.sin(ang - a)],
+        [tip.x - L * Math.cos(ang + a), tip.y - L * Math.sin(ang + a)],
+      ].map(p => p.join(',')).join(' ') }, g);
+
+      const m = bez(p0, p1, p2b, base, e.t != null ? e.t : 0.5);
+      const bg = svgEl('rect', { rx: 3 }, g);
+      const tx = svgEl('text', { x: m.x, y: m.y, 'text-anchor': 'middle', 'dominant-baseline': 'central' }, g);
+      tx.textContent = e.label;
+      const bb = tx.getBBox();
+      bg.setAttribute('x', bb.x - 4); bg.setAttribute('y', bb.y - 1);
+      bg.setAttribute('width', bb.width + 8); bg.setAttribute('height', bb.height + 2);
+    }
+    applyHighlight();
+  }
+
+  // ---------- Selection / highlighting ----------
+  let state = { type: null, id: null };
+
+  function applyHighlight() {
+    let hlNodes = new Set(), hlEdges = new Set();
+    if (state.type === 'node') {
+      hlNodes.add(state.id);
+      for (const e of edges) if (e.from === state.id || e.to === state.id) { hlEdges.add(e.id); hlNodes.add(e.from); hlNodes.add(e.to); }
+    } else if (state.type === 'flow') {
+      const f = flows[state.id];
+      f.edges.forEach(x => hlEdges.add(x)); f.nodes.forEach(x => hlNodes.add(x));
+    }
+    const active = state.type !== null;
+    canvas.classList.toggle('focus', active);
+    svg.classList.toggle('focus-edges', active);
+    for (const id in nodeIndex) nodeIndex[id].el.classList.toggle('hl', hlNodes.has(id));
+    svg.querySelectorAll('.edge').forEach(g => g.classList.toggle('on', hlEdges.has(g.dataset.id)));
+    document.querySelectorAll('.flow-btn').forEach((b, i) => b.setAttribute('aria-pressed', String(state.type === 'flow' && state.id === i)));
+  }
+
+  function nameOf(id) { const x = nodeIndex[id]; return x.module.title + ' · ' + x.node.nm; }
+
+  // Repo path (and the symbol to jump to) for each file on the map.
+  const NODE_PATHS = {
+    'web-main': 'frontend/src/main.tsx', 'web-app': 'frontend/src/App.tsx#RequireAuth', 'web-auth': 'frontend/src/auth.tsx#AuthProvider',
+    'web-p-dash': 'frontend/src/pages/DashboardPage.tsx', 'web-p-pipe': 'frontend/src/pages/PipelinePage.tsx',
+    'web-p-contacts': 'frontend/src/pages/ContactsPage.tsx', 'web-p-props': 'frontend/src/pages/PropertiesPage.tsx',
+    'web-p-assist': 'frontend/src/pages/AssistantPage.tsx', 'web-p-ins': 'frontend/src/pages/InsightsPage.tsx',
+    'web-p-login': 'frontend/src/pages/LoginPage.tsx', 'web-c-layout': 'frontend/src/components/Layout.tsx',
+    'web-c-matches': 'frontend/src/components/MatchesModal.tsx', 'web-c-confirm': 'frontend/src/components/useConfirm.tsx',
+    'web-l-pipe': 'frontend/src/lib/pipeline.ts#moveDeal', 'web-l-assist': 'frontend/src/lib/assistant.ts',
+    'web-l-ins': 'frontend/src/lib/insights.ts', 'web-l-qc': 'frontend/src/lib/queryClient.ts#createQueryClient',
+    'web-l-fmt': 'frontend/src/lib/format.ts', 'web-api-index': 'frontend/src/api/index.ts',
+    'web-api-client': 'frontend/src/api/client.ts#api', 'web-api-types': 'frontend/src/api/types.ts',
+    'web-nginx': 'frontend/nginx.conf.template#location',
+    'mcp-index': 'mcp/src/index.ts', 'mcp-server': 'mcp/src/server.ts#registerTool', 'mcp-api': 'mcp/src/api.ts#RexApi',
+    'mcp-format': 'mcp/src/format.ts', 'mcp-login': 'mcp/src/login.ts',
+    'mcp-t1': 'mcp/src/server.ts#search_contacts', 'mcp-t2': 'mcp/src/server.ts#search_properties', 'mcp-t3': 'mcp/src/server.ts#get_pipeline',
+    'mcp-t4': 'mcp/src/server.ts#get_deal', 'mcp-t5': 'mcp/src/server.ts#dashboard_stats', 'mcp-t6': 'mcp/src/server.ts#ask_rex',
+    'mcp-t7': 'mcp/src/server.ts#move_deal_stage', 'mcp-t8': 'mcp/src/server.ts#add_deal_note', 'mcp-t9': 'mcp/src/server.ts#create_contact',
+    'portal-home': 'portal/src/app/page.tsx#SearchPage', 'portal-detail': 'portal/src/app/listings/[id]/page.tsx#ListingPage',
+    'portal-enq': 'portal/src/app/listings/[id]/EnquiryForm.tsx', 'portal-card': 'portal/src/components/ListingCard.tsx',
+    'portal-lst': 'portal/src/lib/listings.ts#parseSearch', 'portal-gql': 'portal/src/lib/gateway.ts#gql',
+    'gw-index': 'gateway/src/index.ts', 'gw-app': 'gateway/src/app.ts#createGateway', 'gw-schema': 'gateway/src/schema.ts#typeDefs',
+    'gw-up': 'gateway/src/upstream.ts#CrmPublicApi',
+    'ai-main': 'ai/app/main.py#create_app', 'ai-auth': 'ai/app/auth.py#LaravelTokenVerifier', 'ai-config': 'ai/app/config.py#load_settings',
+    'ai-agent': 'ai/app/agent.py#build_agent', 'ai-llm': 'ai/app/llm.py#AnthropicLlm', 'ai-tools': 'ai/app/tools.py#run_tool',
+    'ai-match': 'ai/app/matching.py#buyers_for_property', 'ai-score': 'ai/app/scoring.py#train', 'ai-crm': 'ai/app/crm.py#PgCrmRepository',
+    'ai-indexer': 'ai/app/indexer.py#sync_index', 'ai-emb': 'ai/app/embeddings.py#SentenceTransformerEmbedder',
+    'ai-store': 'ai/app/store.py#PgVectorStore', 'ai-claude': 'ai/app/llm.py#AnthropicLlm',
+    'api-routes': 'backend/routes/api.php#Route', 'api-reject': 'backend/app/Http/Middleware/RejectLimitedTokens.php#handle',
+    'api-cmd': 'backend/app/Console/Commands/CreateIntegrationToken.php#handle',
+    'api-auth': 'backend/app/Http/Controllers/Api/AuthController.php#login',
+    'api-crud': 'backend/app/Http/Controllers/Api/DealController.php#updateStage',
+    'api-pipe': 'backend/app/Http/Controllers/Api/PipelineController.php#index',
+    'api-insights': 'backend/app/Http/Controllers/Api/InsightsController.php#__invoke',
+    'api-public': 'backend/app/Http/Controllers/Api/PublicEnquiryController.php#store',
+    'api-intlead': 'backend/app/Http/Controllers/Api/IntegrationLeadController.php#store',
+    'api-pipesvc': 'backend/app/Services/PipelineService.php#board', 'api-leadintake': 'backend/app/Services/LeadIntake.php#receive',
+    'api-job': 'backend/app/Jobs/RecordDealStageChange.php#handle', 'api-models': 'backend/app/Models/Deal.php#booted',
+    'api-res': 'backend/app/Http/Resources/DealResource.php#toArray', 'api-enums': 'backend/app/Enums/DealStage.php#DealStage',
+    'lead-handler': 'lead-pipeline/leads/handler.py#lambda_handler', 'lead-pipe': 'lead-pipeline/leads/pipeline.py#process_email',
+    'lead-parse': 'lead-pipeline/leads/email_parse.py#parse_email', 'lead-ledger': 'lead-pipeline/leads/ledger.py#claim',
+    'lead-extract': 'lead-pipeline/leads/extract.py#ClaudeExtractor', 'lead-crm': 'lead-pipeline/leads/crm.py#CrmClient',
+    'lead-local': 'lead-pipeline/leads/local.py#main', 'lead-aws': 'lead-pipeline/template.yaml#LeadFunction',
+    'pg-biz': 'backend/database/migrations/2026_01_01_000300_create_deals_table.php', 'pg-vec': 'ai/app/store.py#PgVectorStore',
+    'pg-an': 'analytics/rex_analytics/sinks.py#PostgresSink',
+    'wk-q': 'compose.yaml#worker', 'wk-job': 'backend/app/Jobs/RecordDealStageChange.php#handle',
+    'rd-cache': 'backend/app/Services/PipelineService.php#BOARD_KEY', 'rd-queue': 'backend/app/Http/Controllers/Api/DealController.php#dispatch',
+    'an-job': 'analytics/rex_analytics/job.py#run', 'an-tr': 'analytics/rex_analytics/transforms.py#build_marts',
+    'an-sinks': 'analytics/rex_analytics/sinks.py#PostgresSink', 'an-ext': 'analytics/databricks.yml#resources',
+  };
+
+  function showNode(id) {
+    const { node, module } = nodeIndex[id];
+    info.innerHTML = '';
+    const line = h('div');
+    const target = NODE_PATHS[id];
+    if (target) {
+      const [rel, sym] = target.split('#');
+      line.appendChild(codeLink(rel, sym || '', rel));
+      line.appendChild(document.createTextNode(sym ? '  → ' + sym : ''));
+    } else {
+      line.appendChild(h('span', 'path', (module.dir.endsWith('/') ? module.dir : module.dir + ' ') + node.nm));
+    }
+    line.appendChild(document.createTextNode('　'));
+    line.appendChild(h('span', 'mod', module.title));
+    info.appendChild(line);
+    info.appendChild(h('div', null, node.ds));
+    const outs = edges.filter(e => e.from === id), ins = edges.filter(e => e.to === id);
+    if (outs.length || ins.length) {
+      const l = h('div', 'links');
+      const parts = [];
+      outs.forEach(e => parts.push(['调用 → ', nameOf(e.to), '（' + e.label + '）']));
+      ins.forEach(e => parts.push(['被调用 ← ', nameOf(e.from), '（' + e.label + '）']));
+      parts.forEach((p, i) => {
+        if (i) l.appendChild(document.createTextNode('；'));
+        l.appendChild(document.createTextNode(p[0])); l.appendChild(h('b', null, p[1])); l.appendChild(document.createTextNode(p[2]));
+      });
+      info.appendChild(l);
+    }
+  }
+
+  function showFlow(i) {
+    const f = flows[i];
+    info.innerHTML = '';
+    info.appendChild(h('div', 'mod', f.title));
+    const ol = h('ol');
+    f.steps.forEach(s => ol.appendChild(h('li', null, s)));
+    info.appendChild(ol);
+  }
+
+  function clear() {
+    state = { type: null, id: null };
+    info.innerHTML = '<span class="hint">点一个文件或一条链路。</span>';
+    applyHighlight();
+  }
+
+  canvas.addEventListener('click', ev => {
+    const b = ev.target.closest('.n');
+    if (!b) { if (state.type === 'node') clear(); return; }
+    const id = b.dataset.id;
+    if (state.type === 'node' && state.id === id) { clear(); return; }
+    state = { type: 'node', id };
+    showNode(id); applyHighlight();
+  });
+
+  const flowsBar = document.getElementById('flows');
+  flows.forEach((f, i) => {
+    const b = h('button', 'flow-btn', f.title);
+    b.type = 'button'; b.setAttribute('aria-pressed', 'false');
+    b.addEventListener('click', () => {
+      if (state.type === 'flow' && state.id === i) { clear(); return; }
+      state = { type: 'flow', id: i }; showFlow(i); applyHighlight();
+    });
+    flowsBar.appendChild(b);
+  });
+  const cb = h('button', 'clear-btn', '清除');
+  cb.type = 'button'; cb.addEventListener('click', clear);
+  flowsBar.appendChild(cb);
+
+  // ---------- File names in the tables open the code ----------
+  // Opened from the local server (VS Code Simple Browser): ask it to run `code -g file:line`.
+  // Anywhere else: the link goes to the file on GitHub.
+  const REPO_WEB = 'https://github.com/liuy99629-sudo/rex-crm/blob/main/';
+  const FILES = {
+    'm-web': { base: 'frontend/src/', map: {
+      'pages/PipelinePage': 'pages/PipelinePage.tsx', 'pages/Contacts · PropertiesPage': 'pages/ContactsPage.tsx',
+      'pages/AssistantPage': 'pages/AssistantPage.tsx', 'pages/InsightsPage': 'pages/InsightsPage.tsx',
+      'components/useConfirm': 'components/useConfirm.tsx', 'nginx.conf.template': '../nginx.conf.template' } },
+    'm-api': { base: 'backend/', map: {
+      'Middleware/RejectLimitedTokens': 'app/Http/Middleware/RejectLimitedTokens.php',
+      'Controllers/Api/AuthController': 'app/Http/Controllers/Api/AuthController.php',
+      'routes/api.php': 'routes/api.php#Route',
+      'Contact / Property / DealController': 'app/Http/Controllers/Api/DealController.php#updateStage',
+      'Pipeline / DashboardController': 'app/Http/Controllers/Api/PipelineController.php',
+      'InsightsController': 'app/Http/Controllers/Api/InsightsController.php',
+      'PublicListingController': 'app/Http/Controllers/Api/PublicListingController.php',
+      'PublicEnquiryController': 'app/Http/Controllers/Api/PublicEnquiryController.php',
+      'IntegrationLeadController': 'app/Http/Controllers/Api/IntegrationLeadController.php',
+      'Services/LeadIntake': 'app/Services/LeadIntake.php', 'Services/PipelineService': 'app/Services/PipelineService.php',
+      'Jobs/RecordDealStageChange': 'app/Jobs/RecordDealStageChange.php', 'Models/': 'app/Models/Deal.php#booted',
+      'Resources/': 'app/Http/Resources/DealResource.php#toArray', 'Enums/': 'app/Enums/DealStage.php#DealStage',
+      'Middleware/RejectLimitedTokens': 'app/Http/Middleware/RejectLimitedTokens.php#handle',
+      'Pipeline / DashboardController': 'app/Http/Controllers/Api/PipelineController.php#index',
+      'InsightsController': 'app/Http/Controllers/Api/InsightsController.php#__invoke',
+      'PublicEnquiryController': 'app/Http/Controllers/Api/PublicEnquiryController.php#store',
+      'Console/CreateIntegrationToken': 'app/Console/Commands/CreateIntegrationToken.php#handle' } },
+    'm-ai': { base: 'ai/app/', map: {} },
+    'm-portal': { base: '', map: {
+      'portal/app/page.tsx': 'portal/src/app/page.tsx', 'portal/app/listings/[id]/page.tsx': 'portal/src/app/listings/[id]/page.tsx',
+      'EnquiryForm.tsx · actions.ts': 'portal/src/app/listings/[id]/actions.ts#submitEnquiry', 'portal/lib/gateway.ts': 'portal/src/lib/gateway.ts',
+      'portal/lib/listings.ts': 'portal/src/lib/listings.ts#parseSearch', 'gateway/app.ts': 'gateway/src/app.ts',
+      'gateway/schema.ts': 'gateway/src/schema.ts', 'gateway/upstream.ts': 'gateway/src/upstream.ts' } },
+    'm-mcp': { base: 'mcp/src/', map: { 'login.ts': 'login.ts' } },
+    'm-lead': { base: 'lead-pipeline/leads/', map: { 'template.yaml': '../template.yaml#LeadFunction', 'local.py': 'local.py#main' } },
+    'm-analytics': { base: 'analytics/rex_analytics/', map: {
+      'transforms.py': 'transforms.py#build_marts', 'sinks.py': 'sinks.py#PostgresSink', 'databricks.yml': '../databricks.yml#resources' } },
+  };
+  function normalize(p) {
+    const out = [];
+    for (const part of p.split('/')) { if (part === '..') out.pop(); else if (part && part !== '.') out.push(part); }
+    return out.join('/');
+  }
+  function symbolFrom(text) {
+    for (let t of text.split(/[、,]/)) {
+      t = t.replace(/等/g, '').trim();
+      if (!t || /[一-鿿—…]/.test(t)) continue;
+      const m = t.match(/[A-Za-z_][A-Za-z0-9_]*/);
+      if (m) return m[0];
+    }
+    return '';
+  }
+  const local = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const toast = h('div', 'toast'); toast.setAttribute('role', 'status'); toast.hidden = true;
+  document.body.appendChild(toast);
+  let toastTimer = 0;
+  function say(msg) { toast.textContent = msg; toast.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { toast.hidden = true; }, 2600); }
+
+  // A link that opens rel in VS Code (local server) or on GitHub (anywhere else).
+  function codeLink(rel, sym, label) {
+    const a = h('a', 'code-link', label);
+    a.href = REPO_WEB + rel.split('/').map(encodeURIComponent).join('/');
+    a.target = '_blank'; a.rel = 'noopener';
+    a.title = (local ? '在 VS Code 打开 ' : '在 GitHub 查看 ') + rel + (sym ? '（' + sym + '）' : '');
+    if (local) {
+      a.addEventListener('click', ev => {
+        ev.preventDefault();
+        fetch('/open?path=' + encodeURIComponent(rel) + '&sym=' + encodeURIComponent(sym))
+          .then(r => r.ok ? r.json() : Promise.reject(new Error(String(r.status))))
+          .then(j => say('已在 VS Code 打开 ' + j.file + ':' + j.line))
+          .catch(() => say('打不开 ' + rel + '：本地服务没在运行，或者文件不存在'));
+      });
+    }
+    return a;
+  }
+
+  for (const secId in FILES) {
+    const { base, map } = FILES[secId];
+    document.querySelectorAll(`#${CSS.escape(secId)} tbody tr`).forEach(tr => {
+      const c0 = tr.cells[0], c1 = tr.cells[1];
+      const label = c0.textContent.trim();
+      // A map value may pin the symbol to jump to: 'path#symbol'.
+      const [target, pinned] = (map[label] || label).split('#');
+      const rel = normalize(base + target);
+      const sym = pinned || (c1 ? symbolFrom(c1.textContent) : '');
+      c0.textContent = ''; c0.appendChild(codeLink(rel, sym, label));
+    });
+  }
+
+  // Redraw when layout settles or changes.
+  let raf = 0;
+  const redraw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw); };
+  if (window.ResizeObserver) new ResizeObserver(redraw).observe(canvas);
+  window.addEventListener('resize', redraw);
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(redraw);
+  draw();
+})();
+</script>
+
+</body>
+
+</html>
