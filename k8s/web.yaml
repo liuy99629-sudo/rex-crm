@@ -30,10 +30,11 @@ spec:
           ports:
             - containerPort: 8080
           env:
+            # Fully qualified: nginx resolves these itself and does not use the pod's search domains.
             - name: API_UPSTREAM
-              value: rex-api:80
+              value: rex-api.rex-crm.svc.cluster.local:80
             - name: AI_UPSTREAM
-              value: rex-ai:80
+              value: rex-ai.rex-crm.svc.cluster.local:80
           readinessProbe:
             httpGet: { path: /, port: 8080 }
             periodSeconds: 10
