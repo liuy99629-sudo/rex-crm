@@ -1,3 +1,19 @@
+# Look the backends up again while running: a restarted container or Service can get a new address, and
+# nginx otherwise keeps the one it resolved at startup (502 until web itself is restarted).
+# The resolver comes from /etc/resolv.conf (see NGINX_ENTRYPOINT_LOCAL_RESOLVERS in the Dockerfile).
+# It ignores search domains, so on Kubernetes the upstreams must be fully qualified names.
+resolver ${NGINX_LOCAL_RESOLVERS} valid=5s ipv6=off;
+
+upstream crm_api {
+    zone crm_api 64k;
+    server ${API_UPSTREAM} resolve;
+}
+
+upstream crm_ai {
+    zone crm_ai 64k;
+    server ${AI_UPSTREAM} resolve;
+}
+
 server {
     listen 8080;
     server_name _;
@@ -6,7 +22,7 @@ server {
 
     # Browser -> nginx -> AI assistant (Python). More specific than /api/, so it wins.
     location /api/ai/ {
-        proxy_pass http://${AI_UPSTREAM};
+        proxy_pass http://crm_ai;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
@@ -17,7 +33,7 @@ server {
 
     # Browser -> nginx -> Laravel API
     location /api/ {
-        proxy_pass http://${API_UPSTREAM};
+        proxy_pass http://crm_api;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
